@@ -35,7 +35,7 @@ class OtlpRpsExporterTest {
     void payloadContainsResourceAttributes() throws Exception {
         // Given
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
-        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null, Map.of());
         // When
         Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
         m.setAccessible(true);
@@ -57,7 +57,7 @@ class OtlpRpsExporterTest {
     void payloadContainsGaugeNameUnitAndValue() throws Exception {
         // Given
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
-        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null, Map.of());
         // When
         Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
         m.setAccessible(true);
@@ -72,7 +72,7 @@ class OtlpRpsExporterTest {
     void payloadContainsAllGaugesAsSeparateMetrics() throws Exception {
         // Given
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
-        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null, Map.of());
         // When
         Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
         m.setAccessible(true);
@@ -85,5 +85,45 @@ class OtlpRpsExporterTest {
                 .map(metric -> ((Map<?, ?>) metric).get("name"))
                 .collect(Collectors.toList());
         assertEquals(List.of("first", "second"), names);
+    }
+
+    @Test
+    void payloadContainsOpenTelemetryServiceAttributes() throws Exception {
+        // Given
+        ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null, Map.of());
+        // When
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
+        m.setAccessible(true);
+        String json = (String) m.invoke(exp, List.of(new Gauge("first", 1, "By")), 123L);
+        // Then
+        Map<?, ?> payload = Json.read(json, Map.class);
+        Map<?, ?> resourceMetrics = (Map<?, ?>) ((List<?>) payload.get("resourceMetrics")).get(0);
+        List<?> attributes = (List<?>) ((Map<?, ?>) resourceMetrics.get("resource")).get("attributes");
+        Map<Object, Object> values = attributes.stream()
+                .map(attribute -> (Map<?, ?>) attribute)
+                .collect(Collectors.toMap(attribute -> attribute.get("key"),
+                        attribute -> ((Map<?, ?>) attribute.get("value")).get("stringValue")));
+        assertEquals("app-name", values.get("service.name"));
+        assertEquals("org.space", values.get("service.namespace"));
+        // UUID version 5 of "app-id:1" in the OpenTelemetry service.instance.id namespace
+        assertEquals("9681c727-fa9c-52db-9427-55213b454a56", values.get("service.instance.id"));
+        assertEquals("app-name", values.get("cf_application_name"));
+    }
+
+    @Test
+    void serviceAttributesFromTheEnvironmentReplaceTheDefaults() throws Exception {
+        // Given
+        ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null,
+                Map.of("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=from-env"));
+        // When
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
+        m.setAccessible(true);
+        String json = (String) m.invoke(exp, List.of(new Gauge("first", 1, "By")), 123L);
+        // Then
+        assertTrue(json.contains("{\"key\":\"service.instance.id\",\"value\":{\"stringValue\":\"from-env\"}}"));
+        assertEquals(1, json.split("service.instance.id", -1).length - 1);
+        assertTrue(json.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"app-name\"}}"));
     }
 }

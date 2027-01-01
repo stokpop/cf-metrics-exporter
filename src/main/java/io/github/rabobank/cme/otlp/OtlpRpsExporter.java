@@ -20,13 +20,17 @@ import io.github.rabobank.cme.Logger;
 import io.github.rabobank.cme.MetricEmitter;
 import io.github.rabobank.cme.domain.ApplicationInfo;
 import io.github.rabobank.cme.util.HttpUtil;
+import io.github.rabobank.cme.util.NameBasedUuid;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -37,19 +41,35 @@ public class OtlpRpsExporter implements MetricEmitter {
 
     private static final Logger log = Logger.getLogger(OtlpRpsExporter.class);
 
+    // namespace the OpenTelemetry semantic conventions define for a UUID version 5 as service.instance.id
+    private static final UUID SERVICE_INSTANCE_ID_NAMESPACE = UUID.fromString("4d63009a-8d0f-11ee-aad7-4c796ed8e320");
+
     private final URI otlpMetricsUri; // e.g. http://host:4318/v1/metrics
     private final ApplicationInfo app;
+    private final Map<String, String> serviceAttributes;
     private final String environmentTagKey;
     private final String environmentTagValue;
 
     private final HttpClient httpClient;
 
-    public OtlpRpsExporter(URI otlpMetricsUri, ApplicationInfo app, String environmentVarName) {
+    public OtlpRpsExporter(URI otlpMetricsUri, ApplicationInfo app, String environmentVarName, Map<String, String> env) {
         this.otlpMetricsUri = otlpMetricsUri;
         this.app = app;
+        this.serviceAttributes = serviceAttributes(app, OtlpEnvironment.serviceAttributes(env));
         this.environmentTagKey = environmentVarName;
-        this.environmentTagValue = environmentVarName == null ? null : System.getenv(environmentVarName);
+        this.environmentTagValue = environmentVarName == null ? null : env.get(environmentVarName);
         this.httpClient = HttpClient.newHttpClient(); // no basic auth or mTLS supported as of now
+    }
+
+    private static Map<String, String> serviceAttributes(ApplicationInfo app, Map<String, String> fromEnv) {
+        Map<String, String> attributes = new LinkedHashMap<>();
+        attributes.put("service.namespace", app.getOrganizationName() + "." + app.getSpaceName());
+        attributes.put("service.name", app.getApplicationName());
+        // the same after a restart, so a restart does not start new series
+        attributes.put("service.instance.id", NameBasedUuid.version5(SERVICE_INSTANCE_ID_NAMESPACE,
+                app.getApplicationId() + ":" + app.getIndex()).toString());
+        attributes.putAll(fromEnv);
+        return attributes;
     }
 
     @Override
@@ -100,6 +120,8 @@ public class OtlpRpsExporter implements MetricEmitter {
 
     private String buildOtlpJson(List<Gauge> gauges, long timeUnixNano) {
         StringBuilder resourceAttrs = new StringBuilder();
+        // OpenTelemetry service attributes, for example used by Prometheus for the job and instance labels
+        serviceAttributes.forEach((key, value) -> appendAttr(resourceAttrs, key, value));
         // application, space, org, instance number
         appendAttr(resourceAttrs, "cf_application_name", app.getApplicationName());
         appendAttr(resourceAttrs, "cf_space_name", app.getSpaceName());

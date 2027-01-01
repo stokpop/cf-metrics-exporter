@@ -19,6 +19,7 @@ import io.github.rabobank.cme.cf.CustomMetricsSender;
 import io.github.rabobank.cme.domain.ApplicationInfo;
 import io.github.rabobank.cme.domain.AutoScalerInfo;
 import io.github.rabobank.cme.domain.MtlsInfo;
+import io.github.rabobank.cme.otlp.OtlpEnvironment;
 import io.github.rabobank.cme.otlp.OtlpRpsExporter;
 import io.github.rabobank.cme.rps.*;
 import io.github.rabobank.cme.util.CertAndKeyProcessing;
@@ -220,7 +221,7 @@ public class CfMetricsAgent {
     }
 
     private URI fetchOtlpMetricsUriFromEnv() {
-        String otlpUrl = System.getenv("MANAGEMENT_OTLP_METRICS_EXPORT_URL");
+        String otlpUrl = OtlpEnvironment.metricsUrl(System.getenv());
         return parseUriFromUrl(otlpUrl, "Invalid OTLP metrics endpoint URL: %s, OTLP metric sending disabled.");
     }
 
@@ -264,7 +265,7 @@ public class CfMetricsAgent {
 
     private static void createAndAddOtlpExporter(String environmentVarName, ApplicationInfo applicationInfo, URI otlpMetricsUri, List<MetricEmitter> emitters) {
         try {
-            OtlpRpsExporter otlpExporter = new OtlpRpsExporter(otlpMetricsUri, applicationInfo, environmentVarName);
+            OtlpRpsExporter otlpExporter = new OtlpRpsExporter(otlpMetricsUri, applicationInfo, environmentVarName, System.getenv());
             emitters.add(otlpExporter);
             log.info("OTLP metrics export enabled to %s", otlpMetricsUri);
         } catch (Exception e) {

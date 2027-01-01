@@ -55,7 +55,7 @@ There are three emitters:
 * `LogEmitter`: Logs metrics to the console.
 
 The `CustomMetricsSender` and `OtlpRpsExporter` are enabled based on the presence of the auto-scaler endpoint and the otlp endpoint 
-as defined in the standard environment variables `VCAP_SERVICES` and `MANAGEMENT_OTLP_METRICS_EXPORT_URL`.
+as defined in the environment variables `VCAP_SERVICES` and `MANAGEMENT_OTLP_METRICS_EXPORT_URL`, see [Open Telemetry](#open-telemetry).
 
 The `LogEmitter` is enabled based on the presence of the `enableLogEmitter` setting.
 
@@ -134,9 +134,17 @@ Use via `source src/test/resources/test.env` in your terminal or add as env file
 
 # Open Telemetry
 
-The agent will send the RPS metric to an Open Telemetry endpoint if the `OTEL_EXPORTER_OTLP_ENDPOINT` environment variable is set.
+The agent will send the RPS metric to an Open Telemetry endpoint if one of these environment variables is set, the first one wins:
+1. `MANAGEMENT_OTLP_METRICS_EXPORT_URL`, the Spring name, for example `http://localhost:4318/v1/metrics`
+2. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, used as is
+3. `OTEL_EXPORTER_OTLP_ENDPOINT`, with `/v1/metrics` added
+
+The OpenTelemetry endpoints are not used when `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` or `OTEL_EXPORTER_OTLP_PROTOCOL` is `grpc`.
 It currently only supports the http protocol and no authentication. The metric name is `custom_throughput`. The unit is `1/s`.
 The attributes are:    
+- `service.name`: the application name
+- `service.namespace`: the organization and space name, as `organization.space`
+- `service.instance.id`: a UUID (version 5) of the application id and instance index, it stays the same after a restart
 - `cf_application_name`
 - `cf_space_name`
 - `cf_organization_name`
@@ -144,6 +152,20 @@ The attributes are:
 - `environment`
 
 - The `environment` is the value of the system environment as given by the `environmentVarName` variable.
+
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` can replace the three `service` attributes. Other attributes in `OTEL_RESOURCE_ATTRIBUTES` are not sent. On Cloud Foundry all instances of an application get the same environment variables, so only set `service.instance.id` if the value differs per instance.
+
+Prometheus turns the `service` attributes into the `job` (`service.namespace/service.name`) and `instance` (`service.instance.id`) labels. To filter on the other attributes as labels, add them to the Prometheus configuration:
+
+```yaml
+otlp:
+  promote_resource_attributes:
+    - cf_application_name
+    - cf_space_name
+    - cf_organization_name
+    - cf_instance_index
+    - environment
+```
 
 ## Build
 
