@@ -109,14 +109,14 @@ public class SpringRequestRPS implements RequestsPerSecond {
         long previousTimeMillis = LAST_RESET_TIME.getAndSet(currentTimeMillis);
         int count = REQUEST_COUNTER.getAndSet(0);
 
-        // Calculate seconds elapsed, minimum 1 to avoid division by zero
-        long secondsElapsed = Math.max(1, (currentTimeMillis - previousTimeMillis) / 1000);
+        // at least one second, to avoid division by zero
+        long millisElapsed = Math.max(1000, currentTimeMillis - previousTimeMillis);
 
         // Report 1 RPS if there is at least 1 count, 0 only if it is really 0 hits
-        currentRps = count == 0 ? 0 : Math.max(1, (int) Math.round((double) count / secondsElapsed));
+        currentRps = count == 0 ? 0 : Math.max(1, (int) Math.round(count * 1000.0 / millisElapsed));
 
         if (log.isDebugEnabled()) {
-            log.debug("Spring request count in last %d seconds: %d, calculated avg RPS: %d", secondsElapsed, count, currentRps);
+            log.debug("Spring request count in last %d ms: %d, calculated avg RPS: %d", millisElapsed, count, currentRps);
         }
     }
 

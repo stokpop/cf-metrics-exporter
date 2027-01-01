@@ -70,8 +70,10 @@ public class TomcatMBeanRPS implements RequestsPerSecond {
                 }
                 Integer requestCount = (Integer) PLATFORM_M_BEAN_SERVER.getAttribute(globalRequestProcessorObjectName.get(), "requestCount");
                 long now = System.currentTimeMillis();
-                int secondsSinceLastCall = (int) ((now - lastTimestampMillis.getAndSet(now)) / 1000);
-                return (requestCount - lastRequestCount.getAndSet(requestCount)) / secondsSinceLastCall;
+                // at least one second, to avoid division by zero
+                long millisSinceLastCall = Math.max(1000, now - lastTimestampMillis.getAndSet(now));
+                int newRequests = requestCount - lastRequestCount.getAndSet(requestCount);
+                return (int) Math.round(newRequests * 1000.0 / millisSinceLastCall);
             } catch (Exception e) {
                 TomcatMBeanRPS.log.error("Failed to retrieve request rate via JMX: %s", e.getMessage());
                 return -1;
